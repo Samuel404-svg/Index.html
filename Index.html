@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>webchat - Facebook 2009 Lite</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <!-- En-tête simple -->
+    <header id="app-header" style="display:none;">
+        <h1>webchat</h1>
+        <nav>
+            <button onclick="showView('feed')">Mur</button>
+            <button onclick="showView('profile')">Profil</button>
+            <button id="admin-btn" onclick="showView('admin')" style="display:none;">Admin</button>
+            <button onclick="logout()">Déconnexion</button>
+        </nav>
+    </header>
+
+    <main>
+        <!-- Vue : Connexion / Inscription -->
+        <section id="view-login">
+            <h2>Bienvenue sur webchat</h2>
+            <form id="login-form">
+                <input type="text" id="login-user" placeholder="Nom d'utilisateur" required>
+                <input type="password" id="login-pass" placeholder="Mot de passe" required>
+                <button type="submit">Se connecter</button>
+            </form>
+            <p>Pas de compte ? L'inscription est validée par l'admin.</p>
+            <form id="register-form">
+                <input type="text" id="reg-user" placeholder="Choisir un pseudo" required>
+                <input type="password" id="reg-pass" placeholder="Choisir un mot de passe" required>
+                <input type="text" id="reg-bio" placeholder="Petite bio (optionnel)">
+                <button type="submit">Demander un compte</button>
+            </form>
+        </section>
+
+        <!-- Vue : Mur (Feed) -->
+        <section id="view-feed" style="display:none;">
+            <h2>Mur</h2>
+            <form id="post-form">
+                <textarea id="post-content" placeholder="Quoi de neuf ?" required></textarea>
+                <button type="submit">Publier</button>
+            </form>
+            <div id="feed-container"></div>
+        </section>
+
+        <!-- Vue : Profil -->
+        <section id="view-profile" style="display:none;">
+            <div id="profile-header"></div>
+            <h3>Mes amis</h3>
+            <div id="friends-list"></div>
+            <h3>Envoyer une demande d'ami</h3>
+            <div id="users-list"></div>
+        </section>
+
+        <!-- Vue : Admin -->
+        <section id="view-admin" style="display:none;">
+            <h2>Panneau Admin</h2>
+            <h3>Comptes en attente</h3>
+            <div id="admin-pending"></div>
+            <h3>Gestion des utilisateurs</h3>
+            <div id="admin-users"></div>
+            <h3>Modération des posts</h3>
+            <div id="admin-posts"></div>
+        </section>
+    </main>
+
+    <script src="app.js"></script>
+</body>
+  </html>/* Reset basique et police système pour la légèreté */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { 
+    font-family: Arial, Helvetica, sans-serif; 
+    background-color: #e9ebee; 
+    color: #1c1e21; 
+    font-size: 14px; 
+    line-height: 1.4;
+}
+
+/* En-tête bleu style 2009 */
+header { 
+    background-color: #3b5998; 
+    color: white; 
+    padding: 10px; 
+    border-bottom: 2px solid #2d4373;
+}
+header h1 { font-size: 20px; margin-bottom: 5px; }
+nav button { 
+    background: #4a69a8; 
+    color: white; 
+    border: 1px solid #2d4373; 
+    padding: 5px 10px; 
+    margin-right: 5px; 
+    font-size: 13px;
+    cursor: pointer;
+}
+
+/* Conteneur principal */
+main { padding: 10px; max-width: 600px; margin: 0 auto; }
+section { margin-bottom: 20px; }
+h2, h3 { color: #3b5998; margin-bottom: 10px; border-bottom: 1px solid #ccc; padding-bottom: 5px; }
+
+/* Formulaires et boutons */
+input, textarea { 
+    width: 100%; 
+    padding: 8px; 
+    margin-bottom: 10px; 
+    border: 1px solid #bdc7d8; 
+    font-size: 14px; 
+}
+button { 
+    background-color: #3b5998; 
+    color: white; 
+    border: none; 
+    padding: 8px 15px; 
+    font-size: 14px; 
+    cursor: pointer; 
+    margin-bottom: 10px;
+}
+button.danger { background-color: #c0392b; }
+button.success { background-color: #27ae60; }
+
+/* Cartes de posts et profils */
+.card { 
+    background: white; 
+    border: 1px solid #ccc; 
+    padding: 10px; 
+    margin-bottom: 10px; 
+}
+.post-header { font-weight: bold; color: #3b5998; margin-bottom: 5px; }
+.comment { 
+    background: #f0f2f5; 
+    padding: 5px; 
+    margin-top: 5px; 
+    font-size: 12px; 
+    border-left: 3px solid #3b5998;
+}
+.badge { color: #1da1f2; font-weight: bold; }
+.user-item { 
+    display: block; 
+    padding: 5px; 
+    border-bottom: 1px solid #eee; 
+}// --- Initialisation des données (Simulation Base de Données) ---
+const DB_KEY = 'webchat_db';
+
+function getDB() {
+    let db = localStorage.getItem(DB_KEY);
+    if (!db) {
+        // Création de la base de données par défaut avec l'admin
+        const defaultDB = {
+            users: [
+                { id: 1, username: 'admin', password: 'admin', role: 'admin', status: 'active', verified: true, bio: 'Administrateur du site', friends: [] }
+            ],
+            posts: [],
+            requests: []
+        };
+        localStorage.setItem(DB_KEY, JSON.stringify(defaultDB));
+        return defaultDB;
+    }
+    return JSON.parse(db);
+}
+
+function saveDB(db) {
+    localStorage.setItem(DB_KEY, JSON.stringify(db));
+}
+
+let currentUser = JSON.parse(localStorage.getItem('webchat_current'));
+
+// --- Gestion des Vues ---
+function showView(viewName) {
+    const views = ['login', 'feed', 'profile', 'admin'];
+    views.forEach(v => document.getElementById('view-' + v).style.display = 'none');
+    document.getElementById('view-' + viewName).style.display = 'block';
+    
+    if (viewName === 'feed') renderFeed();
+    if (viewName === 'profile') renderProfile();
+    if (viewName === 'admin') renderAdmin();
+}
+
+// --- Authentification ---
+document.getElementById('login-form').addEventListener('submit', function(e) {
+    e.preventDefault();
+    const user = document.getElementById('login-user').value;
+    const pass = document.getElementById('login-pass').value;
+    const db = getDB();
+    
+    const found = db.users.find(u => u.username === user && u.password === pass);
+    if (found) {
+        if (found.status !== 'active') { alert('Compte en attente de validation par l\'admin.'); return; }
+        currentUser = found;
+        localStorage.setItem('webchat_current', JSON.stringify(currentUser));
+        document.getElementById('app-header').style.display = 'block';
+        if (currentUser.role === 'admin') document.getElementById('admin-btn').style.display = 'inline-block';
+        showView('feed');
+    } else {
+        alert('Identifiants incorrects.');
+    }
+});
+
+document.getElementById('register-form').addEventListener('submit', function(e) {
+    e.preventDefault();
+    const user = document.getElementById('reg-user').value;
+    const pass = document.getElementById('reg-pass').value;
+    const bio = document.getElementById('reg-bio').value;
+    const db = getDB();
+    
+    if (db.users.find(u => u.username === user)) { alert('Pseudo déjà pris.'); return; }
+    
+    db.users.push({
+        id: Date.now(), username: user, password: pass, role: 'user', 
+        status: 'pending', verified: false, bio: bio, friends: []
+    });
+    saveDB(db);
+    alert('Demande envoyée ! Attendez que l\'admin valide votre compte.');
+});
+
+function logout() {
+    currentUser = null;
+    localStorage.removeItem('webchat_current');
+    document.getElementById('app-header').style.display = 'none';
+    showView('login');
+}
+
+// --- Fonctionnalités Utilisateur ---
+document.getElementById('post-form').addEventListener('submit', function(e) {
+    e.preventDefault();
+    const content = document.getElementById('post-content').value;
+    const db = getDB();
+    db.posts.unshift({ id: Date.now(), userId: currentUser.id, content: content, comments: [] });
+    saveDB(db);
+    document.getElementById('post-content').value = '';
+    renderFeed();
+});
+
+function renderFeed() {
+    const db = getDB();
+    const container = document.getElementById('feed-container');
+    container.innerHTML = '';
+    
+    db.posts.forEach(post => {
+        const author = db.users.find(u => u.id === post.userId);
+        if (!author) return;
+        
+        let html = `<div class="card">
+            <div class="post-header">${author.username} ${author.verified ? '<span class="badge">✅</span>' : ''}</div>
+            <p>${post.content}</p>
+            <div class="comments">`;
+            
+        post.comments.forEach(c => {
+            const cAuthor = db.users.find(u => u.id === c.userId);
+            html += `<div class="comment"><b>${cAuthor ? cAuthor.username : 'Inconnu'}</b>: ${c.text}</div>`;
+        });
+        
+        html += `</div>
+            <form onsubmit="addComment(event, ${post.id})">
+                <input type="text" placeholder="Commenter..." required>
+                <button type="submit">OK</button>
+            </form>
+            ${currentUser.role === 'admin' ? `<button class="danger" onclick="deletePost(${post.id})">Supprimer (Admin)</button>` : ''}
+        </div>`;
+        container.innerHTML += html;
+    });
+}
+
+function addComment(e, postId) {
+    e.preventDefault();
+    const text = e.target.querySelector('input').value;
+    const db = getDB();
+    const post = db.posts.find(p => p.id === postId);
+    post.comments.push({ userId: currentUser.id, text: text });
+    saveDB(db);
+    renderFeed();
+}
+
+function deletePost(postId) {
+    const db = getDB();
+    db.posts = db.posts.filter(p => p.id !== postId);
+    saveDB(db);
+    renderFeed();
+}
+
+// --- Profil et Amis ---
+function renderProfile() {
+    const db = getDB();
+    // Recharger les données fraîches de l'utilisateur
+    const freshUser = db.users.find(u => u.id === currentUser.id);
+    
+    document.getElementById('profile-header').innerHTML = `
+        <div class="card">
+            <h2>${freshUser.username} ${freshUser.verified ? '<span class="badge">✅</span>' : ''}</h2>
+            <p>${freshUser.bio || 'Aucune bio.'}</p>
+            <p>Amis: ${freshUser.friends.length}</p>
+        </div>
+    `;
+    
+    let friendsHtml = '<div class="card">';
+    if (freshUser.friends.length === 0) friendsHtml += '<p>Aucun ami pour le moment.</p>';
+    freshUser.friends.forEach(fid => {
+        const f = db.users.find(u => u.id === fid);
+        if (f) friendsHtml += `<div class="user-item">${f.username} ${f.verified ? '✅' : ''}</div>`;
+    });
+    friendsHtml += '</div>';
+    document.getElementById('friends-list').innerHTML = friendsHtml;
+    
+    let usersHtml = '<div class="card">';
+    db.users.forEach(u => {
+        if (u.id !== currentUser.id && !freshUser.friends.includes(u.id) && u.status === 'active') {
+            usersHtml += `<div class="user-item">${u.username} <button onclick="sendRequest(${u.id})">Ajouter</button></div>`;
+        }
+    });
+    usersHtml += '</div>';
+    document.getElementById('users-list').innerHTML = usersHtml;
+}
+
+function sendRequest(targetId) {
+    const db = getDB();
+    if (!db.requests.find(r => r.from === currentUser.id && r.to === targetId)) {
+        db.requests.push({ from: currentUser.id, to: targetId });
+        saveDB(db);
+        alert('Demande envoyée !');
+    } else {
+        alert('Demande déjà envoyée.');
+    }
+}
+
+// --- Fonctionnalités Admin ---
+function renderAdmin() {
+    if (currentUser.role !== 'admin') return;
+    const db = getDB();
+    
+    // Comptes en attente
+    let pendingHtml = '<div class="card">';
+    const pending = db.users.filter(u => u.status === 'pending');
+    if (pending.length === 0) pendingHtml += '<p>Aucune attente.</p>';
+    pending.forEach(u => {
+        pendingHtml += `<div class="user-item">${u.username} 
+            <button class="success" onclick="adminAction('approve', ${u.id})">Approuver</button>
+            <button class="danger" onclick="adminAction('ban', ${u.id})">Bannir</button>
+        </div>`;
+    });
+    pendingHtml += '</div>';
+    document.getElementById('admin-pending').innerHTML = pendingHtml;
+    
+    // Gestion utilisateurs
+    let usersHtml = '<div class="card">';
+    db.users.filter(u => u.status === 'active').forEach(u => {
+        usersHtml += `<div class="user-item">${u.username} ${u.verified ? '✅' : ''}
+            <button onclick="adminAction('verify', ${u.id})">${u.verified ? 'Retirer Badge' : 'Donner Badge'}</button>
+            <button class="danger" onclick="adminAction('ban', ${u.id})">Bannir</button>
+        </div>`;
+    });
+    usersHtml += '</div>';
+    document.getElementById('admin-users').innerHTML = usersHtml;
+    
+    // Modération posts
+    let postsHtml = '<div class="card">';
+    db.posts.forEach(p => {
+        const author = db.users.find(u => u.id === p.userId);
+        postsHtml += `<div class="user-item"><b>${author ? author.username : '?'}</b>: ${p.content.substring(0, 30)}... 
+            <button class="danger" onclick="deletePost(${p.id}); renderAdmin();">Supprimer</button>
+        </div>`;
+    });
+    postsHtml += '</div>';
+    document.getElementById('admin-posts').innerHTML = postsHtml;
+}
+
+function adminAction(action, userId) {
+    const db = getDB();
+    const user = db.users.find(u => u.id === userId);
+    if (!user) return;
+    
+    if (action === 'approve') user.status = 'active';
+    if (action === 'ban') user.status = 'banned';
+    if (action === 'verify') user.verified = !user.verified;
+    
+    saveDB(db);
+    renderAdmin();
+}
+
+// --- Démarrage de l'application ---
+window.onload = function() {
+    if (currentUser && currentUser.status === 'active') {
+        document.getElementById('app-header').style.display = 'block';
+        if (currentUser.role === 'admin') document.getElementById('admin-btn').style.display = 'inline-block';
+        showView('feed');
+    } else {
+        showView('login');
+    }
+};
